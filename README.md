@@ -59,7 +59,7 @@
   <tr>
     <td width="50%" valign="top">
       <a href="./mcp"><strong>Manage agents from your coding client</strong></a><br>
-      Connect OmniDimension to Claude Code, Codex, Cursor, or VS Code.
+      Connect OmniDimension to Claude Code, Codex, Grok Build, or VS Code.
     </td>
     <td width="50%" valign="top">
       <a href="https://n8n.io/integrations/omnidimension-trigger/"><strong>Build it without code ↗</strong></a><br>

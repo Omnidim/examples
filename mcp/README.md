@@ -10,7 +10,7 @@ Part of [OmniDimension examples](https://github.com/Omnidim/examples).
 
 - [Claude Code](./claude-code.md)
 - [Codex](./codex.md)
-- [Cursor](./cursor.md)
+- [Grok Build](./grok-build.md)
 - [VS Code](./vscode.md)
 
 ## Prompt recipes
