@@ -68,6 +68,16 @@
   </tr>
 </table>
 
+## Let your coding assistant read the docs
+
+Docs MCP lets a coding assistant search the OmniDimension docs and API reference and find the right API call. It needs no sign-in.
+
+```bash
+claude mcp add --transport http omnidim-docs https://docs.omnidim.io/mcp --scope user
+```
+
+For every other client, see the [Docs MCP guide](https://docs.omnidim.io/docs/mcp/docs-server).
+
 ## How they fit together
 
 ```mermaid
