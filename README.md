@@ -26,6 +26,10 @@
       <a href="./lead-callback"><strong>Call back a website lead</strong></a><br>
       Call people right after they ask, and save the outcome on the lead.
     </td>
+    <td width="50%" valign="top">
+      <a href="./whatsapp-follow-up"><strong>Follow up a missed call on WhatsApp</strong></a><br>
+      Send an approved template when nobody answers, and let your agent take the reply.
+    </td>
   </tr>
 </table>
 
