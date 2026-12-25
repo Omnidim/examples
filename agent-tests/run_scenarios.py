@@ -38,7 +38,7 @@ TURN_EXPECT_KEYS = {
 FINAL_EXPECT_KEYS = TURN_EXPECT_KEYS | {"extracted_variables"}
 AGENT_ENDINGS = (None, "agent", "transfer", "turn_limit")
 TOOL_ENDINGS = ("agent", "transfer")
-ERRORS_ABOUT_ONE_CHAT = {"invalid_request", "session_not_found", "session_ended"}
+ERRORS_ABOUT_ONE_CHAT = ("invalid_request", "session_not_found", "session_ended")
 STRAIGHT_QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'"})
 
 

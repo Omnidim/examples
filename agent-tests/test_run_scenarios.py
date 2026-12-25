@@ -419,7 +419,10 @@ class CouldNotRunTests(RunnerTestCase):
                 self.assertEqual(len(self.sent(CREATE)), 1)
 
     def test_a_wrong_api_address_or_a_rate_limit_stops_the_run(self):
-        for status, body in ((404, {}), (404, {"error": "not_found"}), (405, {}), (429, {"error": "too_many_requests"})):
+        for status, body in (
+            (404, {}), (404, {"error": "not_found"}), (404, {"error": {"code": "404"}}), (500, {"error": ["down"]}),
+            (405, {}), (429, {"error": "too_many_requests"}),
+        ):
             with self.subTest(status=status, body=body):
                 self.server.requests.clear()
                 self.script(CREATE, (status, body))
