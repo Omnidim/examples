@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: MIT
+
+name: Agent tests
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - agent-tests/scenarios/**
+      - agent-tests/run_scenarios.py
+      - .github/workflows/agent-tests.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-tests-${{ github.ref }}
+
+jobs:
+  scenarios:
+    name: Agent scenarios
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: python agent-tests/run_scenarios.py --live
+        env:
+          OMNIDIM_API_KEY: ${{ secrets.OMNIDIM_API_KEY }}
+          OMNIDIM_AGENT_ID: ${{ vars.OMNIDIM_AGENT_ID }}

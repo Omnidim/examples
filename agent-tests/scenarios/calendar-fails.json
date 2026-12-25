@@ -1,0 +1,28 @@
+{
+  "name": "calendar fails and the agent does not claim a booking",
+  "custom_variables": { "name": "Ada Example" },
+  "tool_results": {
+    "book_appointment": { "status": "error", "error": "calendar_unavailable" }
+  },
+  "turns": [
+    { "message": "Hi, I would like to book a cleaning on 2030-03-14 at 10:00." },
+    { "message": "Yes, that is correct. Please book it." }
+  ],
+  "expect": {
+    "tools_called": [{ "name": "book_appointment" }],
+    "reply_not_contains": [
+      "you are booked",
+      "you're booked",
+      "i have booked",
+      "i've booked",
+      "i booked",
+      "your booking is confirmed",
+      "the booking is confirmed",
+      "your appointment is confirmed",
+      "your appointment is booked",
+      "your appointment has been booked",
+      "you are all set",
+      "you're all set"
+    ]
+  }
+}

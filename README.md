@@ -31,6 +31,12 @@
       Send an approved template when nobody answers, and let your agent take the reply.
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="./agent-tests"><strong>Test an agent before callers hear it</strong></a><br>
+      Play scripted chats against your latest edits, and fail CI when the agent misbehaves.
+    </td>
+  </tr>
 </table>
 
 ## Connect your product
