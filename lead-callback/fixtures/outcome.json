@@ -1,0 +1,19 @@
+{
+  "call_id": 7651752,
+  "call_request_id": 91422,
+  "bot_id": 158910,
+  "bot_name": "Callback assistant",
+  "call_direction": "outbound",
+  "to_number": "+15551234567",
+  "call_status": "completed",
+  "metadata": { "lead_id": "replaced-by-the-send-script" },
+  "call_report": {
+    "summary": "The person wants a demo and asked for a follow-up tomorrow morning.",
+    "extracted_variables": {
+      "callback_outcome": "interested",
+      "follow_up_time": "tomorrow morning"
+    },
+    "interactions": [],
+    "tool_calls": []
+  }
+}
