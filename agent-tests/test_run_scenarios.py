@@ -208,6 +208,13 @@ class ApiErrorTests(RunnerTestCase):
         self.assertIn("agent_not_found", output)
         self.assertEqual(len(self.sent(CREATE)), 1)
 
+    def test_a_wrong_api_address_stops_the_run(self):
+        self.script(CREATE, (404, {}))
+        code, output = self.run_cli(scenario(), scenario(name="second"))
+        self.assertEqual(code, 2)
+        self.assertIn("404", output)
+        self.assertEqual(len(self.sent(CREATE)), 1)
+
     def test_a_502_is_retried_with_the_same_message(self):
         self.script(CREATE, greeting())
         self.script(MESSAGE, (502, {"error": "agent_unavailable"}),
@@ -457,6 +464,7 @@ class CalendarSampleTests(RunnerTestCase):
     def test_false_claims_fail(self):
         for reply in (
             "Great, I\u2019ve booked that for you.", "I've booked it.", "You\u2019re all set!",
+            "The booking is confirmed.", "Your appointment is booked.", "I booked you in for 10.",
             "Your booking is confirmed.", "You are booked for 10.", "You\u2019re booked.",
             "I have booked your visit.", "Your appointment is confirmed.",
         ):

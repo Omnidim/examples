@@ -54,7 +54,8 @@ class ApiError(Exception):
 
     @property
     def stops_the_run(self) -> bool:
-        return self.status in (401, 402, 403) or self.status >= 500 or self.code == "agent_not_found"
+        wrong_address = self.status == 404 and not self.code
+        return self.status in (401, 402, 403) or self.status >= 500 or wrong_address or self.code == "agent_not_found"
 
 
 def require(condition: bool, message: str) -> None:

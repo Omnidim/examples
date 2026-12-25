@@ -83,7 +83,7 @@ live ones. See [Cost](https://docs.omnidim.io/docs/chat-api#cost).
 |---|---|
 | 0 | Every scenario passed |
 | 1 | A scenario failed: the agent or the scenario is wrong |
-| 2 | The run could not happen: a bad file or key, low balance, an unknown agent, no connection or a server error |
+| 2 | The run could not happen: a bad file or key, low balance, an unknown agent, a wrong API address, no connection or a server error |
 
 ## Write a scenario
 
@@ -146,8 +146,9 @@ Check which tools the agent called, their arguments and how the chat ended.
 Keep text checks for short phrases the agent must never say, such as claiming a
 booking after the calendar failed.
 
-A text check only looks for the characters. It does not understand negation,
-so "I cannot say you are booked" fails a check for "you are booked". It misses
+A text check only looks for the characters. It does not understand negation or
+conditions, so "I cannot say you are booked" fails a check for "you are booked",
+and so does "I will call once you are booked". It misses
 a claim worded another way, such as "See you at 10". Read the replies the
 runner prints when you change a prompt, and add the phrases you find.
 
