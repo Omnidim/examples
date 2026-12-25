@@ -18,6 +18,17 @@
   <a href="https://discord.gg/kdjzykMTHJ"><img src="https://img.shields.io/badge/community-Discord-5865F2?logo=discord&logoColor=white" alt="Join our Discord community"></a>
 </p>
 
+## Solve a whole job
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="./lead-callback"><strong>Call back a website lead</strong></a><br>
+      Call people right after they ask, and save the outcome on the lead.
+    </td>
+  </tr>
+</table>
+
 ## Connect your product
 
 <table>
