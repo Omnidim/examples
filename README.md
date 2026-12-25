@@ -18,6 +18,17 @@
   <a href="https://discord.gg/kdjzykMTHJ"><img src="https://img.shields.io/badge/community-Discord-5865F2?logo=discord&logoColor=white" alt="Join our Discord community"></a>
 </p>
 
+## Solve a whole job
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="./whatsapp-follow-up"><strong>Follow up a missed call on WhatsApp</strong></a><br>
+      Send an approved template when nobody answers, and let your agent take the reply.
+    </td>
+  </tr>
+</table>
+
 ## Connect your product
 
 <table>

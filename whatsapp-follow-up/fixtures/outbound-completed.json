@@ -1,0 +1,27 @@
+{
+  "call_id": 1004,
+  "call_sid": "example-sid-1004",
+  "call_request_id": 91004,
+  "bot_id": 1,
+  "bot_name": "Front desk",
+  "call_direction": "outbound",
+  "from_number": "+15550100001",
+  "to_number": "+15550100002",
+  "phone_number": "+15550100001",
+  "call_date": "2026-10-16 14:02:11",
+  "start_time": "2026-10-16 14:02:11.284",
+  "end_time": "2026-10-16 14:02:41.913",
+  "connected_seconds": 30.0,
+  "call_duration": 30,
+  "call_status": "completed",
+  "hangup_source": "user",
+  "hangup_reason": false,
+  "user_email": "demo@example.com",
+  "recording_url": false,
+  "recording_available_at": null,
+  "low_interaction": true,
+  "call_report": {
+    "interactions": [],
+    "tool_calls": []
+  }
+}
