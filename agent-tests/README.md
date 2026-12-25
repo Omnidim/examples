@@ -83,7 +83,7 @@ live ones. See [Cost](https://docs.omnidim.io/docs/chat-api#cost).
 |---|---|
 | 0 | Every scenario passed |
 | 1 | A scenario failed: the agent or the scenario is wrong |
-| 2 | The run could not happen: a bad file or key, low balance, an unknown agent, a wrong API address, no connection or a server error |
+| 2 | The run could not happen: a bad file or key, low balance, an unknown agent, a wrong API address, a rate limit, no connection or a server error |
 
 ## Write a scenario
 

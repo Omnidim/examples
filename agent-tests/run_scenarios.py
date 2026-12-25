@@ -38,6 +38,7 @@ TURN_EXPECT_KEYS = {
 FINAL_EXPECT_KEYS = TURN_EXPECT_KEYS | {"extracted_variables"}
 AGENT_ENDINGS = (None, "agent", "transfer", "turn_limit")
 TOOL_ENDINGS = ("agent", "transfer")
+ERRORS_ABOUT_ONE_CHAT = {"invalid_request", "session_not_found", "session_ended"}
 STRAIGHT_QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'"})
 
 
@@ -54,8 +55,7 @@ class ApiError(Exception):
 
     @property
     def stops_the_run(self) -> bool:
-        wrong_address = self.status == 404 and not self.code
-        return self.status in (401, 402, 403) or self.status >= 500 or wrong_address or self.code == "agent_not_found"
+        return self.code not in ERRORS_ABOUT_ONE_CHAT
 
 
 def require(condition: bool, message: str) -> None:

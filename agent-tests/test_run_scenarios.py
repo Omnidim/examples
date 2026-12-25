@@ -208,13 +208,6 @@ class ApiErrorTests(RunnerTestCase):
         self.assertIn("agent_not_found", output)
         self.assertEqual(len(self.sent(CREATE)), 1)
 
-    def test_a_wrong_api_address_stops_the_run(self):
-        self.script(CREATE, (404, {}))
-        code, output = self.run_cli(scenario(), scenario(name="second"))
-        self.assertEqual(code, 2)
-        self.assertIn("404", output)
-        self.assertEqual(len(self.sent(CREATE)), 1)
-
     def test_a_502_is_retried_with_the_same_message(self):
         self.script(CREATE, greeting())
         self.script(MESSAGE, (502, {"error": "agent_unavailable"}),
@@ -424,6 +417,27 @@ class CouldNotRunTests(RunnerTestCase):
                 code, output = self.run_cli(scenario(), scenario(name="second"))
                 self.assertEqual(code, 2, output)
                 self.assertEqual(len(self.sent(CREATE)), 1)
+
+    def test_a_wrong_api_address_or_a_rate_limit_stops_the_run(self):
+        for status, body in ((404, {}), (404, {"error": "not_found"}), (405, {}), (429, {"error": "too_many_requests"})):
+            with self.subTest(status=status, body=body):
+                self.server.requests.clear()
+                self.script(CREATE, (status, body))
+                code, output = self.run_cli(scenario(), scenario(name="second"))
+                self.assertEqual(code, 2, output)
+                self.assertIn(f"Run stopped: {status}", output)
+                self.assertEqual(len(self.sent(CREATE)), 1)
+
+    def test_an_error_about_one_chat_fails_that_scenario_only(self):
+        for status, error in ((400, "invalid_request"), (404, "session_not_found"), (409, "session_ended")):
+            with self.subTest(error=error):
+                self.server.requests.clear()
+                self.script(CREATE, greeting(), greeting())
+                self.script(MESSAGE, (status, {"error": error}), turn())
+                passing = {"tools_not_called": ["transfer_call"]}
+                code, output = self.run_cli(scenario(expect=passing), scenario(name="second", expect=passing))
+                self.assertEqual(code, 1, output)
+                self.assertIn("1 passed, 1 failed", output)
 
     def test_a_server_error_stops_the_run(self):
         self.script(CREATE, greeting())
