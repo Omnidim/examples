@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - agent-tests/**
+      - agent-tests/scenarios/**
+      - agent-tests/run_scenarios.py
       - .github/workflows/agent-tests.yml
 
 permissions:
