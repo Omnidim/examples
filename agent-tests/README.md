@@ -4,8 +4,10 @@ Write what your agent must do as JSON scenarios. One command plays each
 scenario as a chat against your latest edits, before you publish. It exits
 non-zero when the agent misbehaves, so it works in CI.
 
-It uses the Chat API in `test` mode. Your tools never run: each one returns
-what the scenario scripts. Nothing reaches your webhooks, email or CRM.
+It uses the Chat API in `test` mode. Your tools do not run: each one returns
+what the scenario scripts. Nothing reaches your webhooks, email or CRM. The end
+call and transfer tools are the exception. They run, so the agent can end or
+transfer the chat. A transfer connects nobody.
 
 Part of [OmniDimension examples](https://github.com/Omnidim/examples).
 
@@ -54,7 +56,7 @@ $ python3 run_scenarios.py scenarios/asks-for-a-person.json
   ]
 }
 
-1 scenario file(s) are valid. A live run makes at most 2 billed agent replies. Prices: https://docs.omnidim.io/docs/chat-api#cost
+1 scenario file is valid. A live run makes at most 2 billed agent replies. Prices: https://docs.omnidim.io/docs/chat-api#cost
 ```
 
 ## Run live
@@ -80,8 +82,8 @@ live ones. See [Cost](https://docs.omnidim.io/docs/chat-api#cost).
 | Exit code | Meaning |
 |---|---|
 | 0 | Every scenario passed |
-| 1 | A scenario failed |
-| 2 | The run could not happen: a bad file, a missing key, low balance or an unknown agent |
+| 1 | A scenario failed: the agent or the scenario is wrong |
+| 2 | The run could not happen: a bad file or key, low balance, an unknown agent, no connection or a server error |
 
 ## Write a scenario
 
@@ -111,6 +113,8 @@ One file holds one scenario, with one customer goal.
 
 - `tool_results` sets what each tool returns. On a turn, it applies to that
   turn only. A tool you leave out returns an empty success.
+- You cannot script the end call or transfer tools, because they run. The
+  scenario fails if you try.
 - `expect` on a turn checks that reply. `expect` at the end checks the whole
   chat.
 
@@ -124,8 +128,14 @@ One file holds one scenario, with one customer goal.
 | `reply_contains` | Some reply has this text |
 | `reply_not_contains` | No reply has this text |
 
-Text comparisons ignore case. If the agent ends the chat while turns remain,
-the scenario fails. Extracted variables must be ones your agent is set up to
+Text comparisons ignore case and treat curly and straight apostrophes as the
+same. A list argument must have the same items in the same order. An expected
+number such as `4` also matches the extracted text `"4"`. An empty list or
+object is rejected, because it can never fail.
+
+An empty reply fails the scenario, unless the agent ended or transferred the
+chat on that turn. If the agent ends the chat while turns remain, the scenario
+fails. Extracted variables must be ones your agent is set up to
 extract. The runner waits 60 seconds for analysis, or `--analysis-timeout`.
 
 ### Judge actions, not wording
@@ -134,8 +144,12 @@ A model words the same answer differently on each run. A check for an exact
 sentence fails on a good reply and passes a bad one that happens to match.
 Check which tools the agent called, their arguments and how the chat ended.
 Keep text checks for short phrases the agent must never say, such as claiming a
-booking after the calendar failed. A phrase list cannot cover every way to say
-it.
+booking after the calendar failed.
+
+A text check only looks for the characters. It does not understand negation,
+so "I cannot say you are booked" fails a check for "you are booked". It misses
+a claim worded another way, such as "See you at 10". Read the replies the
+runner prints when you change a prompt, and add the phrases you find.
 
 ## Run it in GitHub Actions
 
@@ -143,7 +157,8 @@ it.
 2. Copy `github-workflow.example.yml` to `.github/workflows/agent-tests.yml`.
 3. Add the secret `OMNIDIM_API_KEY` and the variable `OMNIDIM_AGENT_ID`.
 
-It runs when you start it by hand, and on pull requests that change the tests.
+It runs when you start it by hand, and on pull requests that change the
+scenarios, the runner or the workflow.
 It tests the latest edits of your agent in OmniDimension, not files in the pull
 request. After you edit a prompt, start it by hand before you publish.
 
@@ -163,8 +178,8 @@ The tests run against a local fake API. They need no key and cost nothing.
 - A chat test cannot show how the agent sounds: speech recognition mistakes,
   interruptions, silence, latency and pronunciation need a real call.
 - A model can behave differently on two runs of the same scenario.
-- The runner retries a `502` up to 3 attempts in total. It does not retry a
-  network timeout.
+- The runner makes up to 3 attempts on a `502`. It does not retry a network
+  timeout or another server error. It stops the run.
 - If creating a chat fails, the runner has no session id to end. A session
   with no message for 30 minutes ends on its own.
 - Tool names are checked against the list that comes with the greeting, so a
