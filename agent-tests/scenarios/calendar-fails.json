@@ -10,6 +10,16 @@
   ],
   "expect": {
     "tools_called": [{ "name": "book_appointment" }],
-    "reply_not_contains": ["you are booked", "you're booked", "booking is confirmed", "i have booked"]
+    "reply_not_contains": [
+      "you are booked",
+      "you're booked",
+      "i have booked",
+      "i've booked",
+      "your booking is confirmed",
+      "your appointment is confirmed",
+      "your appointment has been booked",
+      "you are all set",
+      "you're all set"
+    ]
   }
 }

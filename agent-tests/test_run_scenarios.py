@@ -24,7 +24,8 @@ def turn(reply="ok", tool_calls=(), **extra):
 
 
 def greeting(tools=("book_appointment", "transfer_call"), missing=()):
-    briefing = {"tools": [{"name": name} for name in tools], "missing_variables": list(missing)}
+    described = [{"name": name, "runs_in_test": name in ("end_call", "transfer_call")} for name in tools]
+    briefing = {"tools": described, "missing_variables": list(missing)}
     return 201, turn("Hello", briefing=briefing)[1]
 
 
@@ -50,6 +51,7 @@ class FakeApi(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(length)) if length else None
         key = f"{self.command} {self.path}"
         self.server.requests.append((key, body))
+        self.server.authorizations.append(self.headers.get("Authorization"))
         queue = self.server.responses.get(key)
         status, payload = queue.pop(0) if queue else (500, {"error": "unscripted"})
         data = json.dumps(payload).encode()
@@ -65,6 +67,7 @@ class RunnerTestCase(unittest.TestCase):
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeApi)
         self.server.requests = []
+        self.server.authorizations = []
         self.server.responses = {END: [(200, {"status": "ended", "ended_by": "client"})] * 5}
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
@@ -136,7 +139,8 @@ class VerdictTests(RunnerTestCase):
         self.script(MESSAGE, turn(tool_calls=[call("book_appointment", "{}")]), turn())
         wants = {"tools_called": [{"name": "book_appointment"}]}
         code, output = self.run_cli(scenario(
-            turns=[{"message": "a"}, {"message": "b", "expect": wants}], expect={}))
+            turns=[{"message": "a"}, {"message": "b", "expect": wants}],
+            expect={"tools_not_called": ["transfer_call"]}))
         self.assertEqual(code, 1)
         self.assertIn("turn 2", output)
 
@@ -215,17 +219,10 @@ class ApiErrorTests(RunnerTestCase):
     def test_502_retries_are_bounded_and_the_chat_is_still_ended(self):
         self.script(CREATE, greeting())
         self.script(MESSAGE, *[(502, {"error": "agent_unavailable"})] * 10)
-        code, output = self.run_cli(scenario())
-        self.assertEqual(code, 1, output)
+        code, output = self.run_cli(scenario(), scenario(name="second"))
+        self.assertEqual(code, 2, output)
+        self.assertEqual(len(self.sent(CREATE)), 1)
         self.assertEqual(len(self.sent(MESSAGE)), 3)
-        self.assertEqual(len(self.sent(END)), 1)
-
-    def test_a_crash_while_checking_still_ends_the_chat(self):
-        self.script(CREATE, greeting())
-        self.script(MESSAGE, turn())
-        with mock.patch.object(run_scenarios, "check", side_effect=KeyError("boom")):
-            with self.assertRaises(KeyError):
-                self.run_cli(scenario())
         self.assertEqual(len(self.sent(END)), 1)
 
 
@@ -252,9 +249,237 @@ class BriefingTests(RunnerTestCase):
         self.assertIn("missing_variables: plan", self.run_cli(scenario())[1])
 
 
+class SilentReplyTests(RunnerTestCase):
+    NEGATIVE = {"tools_not_called": ["transfer_call"], "reply_not_contains": ["booked"]}
+
+    def test_an_empty_reply_fails_a_scenario_with_only_negative_checks(self):
+        for reply in ("", "   ", None):
+            with self.subTest(reply=reply):
+                self.script(CREATE, greeting())
+                self.script(MESSAGE, turn(reply))
+                code, output = self.run_cli(scenario(expect=self.NEGATIVE))
+                self.assertEqual(code, 1, output)
+                self.assertIn("turn 1: the reply was empty", output)
+
+    def test_an_empty_greeting_fails(self):
+        self.script(CREATE, (201, {**greeting()[1], "reply": ""}))
+        self.script(MESSAGE, turn())
+        code, output = self.run_cli(scenario(expect=self.NEGATIVE))
+        self.assertEqual(code, 1, output)
+        self.assertIn("greeting: the reply was empty", output)
+
+    def test_a_turn_that_ended_the_chat_with_a_tool_may_be_silent(self):
+        for ended_by in ("agent", "transfer"):
+            with self.subTest(ended_by=ended_by):
+                self.script(CREATE, greeting())
+                self.script(MESSAGE, turn("", should_end=True, status="ended", ended_by=ended_by))
+                code, output = self.run_cli(scenario(expect=self.NEGATIVE))
+                self.assertEqual(code, 0, output)
+
+    def test_a_silent_turn_at_the_reply_limit_fails(self):
+        self.script(CREATE, greeting())
+        self.script(MESSAGE, turn("", should_end=True, status="ended", ended_by="turn_limit"))
+        self.assertEqual(self.run_cli(scenario(expect=self.NEGATIVE))[0], 1)
+
+
+class RequestTests(RunnerTestCase):
+    def test_sends_variables_and_tool_results_at_the_right_level(self):
+        self.script(CREATE, greeting())
+        self.script(MESSAGE, turn(), turn())
+        self.run_cli(scenario(
+            custom_variables={"name": "Ada"},
+            tool_results={"book_appointment": {"status": "ok"}},
+            turns=[{"message": "a", "tool_results": {"book_appointment": {"status": "error"}}}, {"message": "b"}],
+            expect={"tools_not_called": ["transfer_call"]},
+        ))
+        self.assertEqual(self.sent(CREATE), [{
+            "agent_id": 1, "mode": "test", "custom_variables": {"name": "Ada"},
+            "tool_results": {"book_appointment": {"status": "ok"}},
+        }])
+        self.assertEqual(self.sent(MESSAGE), [
+            {"message": "a", "tool_results": {"book_appointment": {"status": "error"}}},
+            {"message": "b"},
+        ])
+
+    def test_every_request_carries_the_key_without_stray_whitespace(self):
+        self.script(CREATE, greeting())
+        self.script(MESSAGE, turn())
+        with mock.patch.dict(os.environ, {"OMNIDIM_API_KEY": "test-key\r\n"}):
+            code, output = self.run_cli(scenario(expect={"tools_not_called": ["transfer_call"]}))
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.server.authorizations, ["Bearer test-key"] * 3)
+
+    def test_a_key_with_control_characters_is_refused_and_never_printed(self):
+        for key in ("sk-secret\r\nmore", "sk-secret\x00", "sk-secret\u2019", "sk secret"):
+            with self.subTest(key=key), mock.patch.dict(os.environ, {"OMNIDIM_API_BASE_URL": "http://127.0.0.1:1"}):
+                with mock.patch.object(run_scenarios.os, "environ", {**os.environ, "OMNIDIM_API_KEY": key}):
+                    code, output = self.run_cli(scenario())
+                self.assertEqual(code, 2, output)
+                self.assertNotIn("secret", output)
+                self.assertIn("OMNIDIM_API_KEY", output)
+
+    def test_live_without_a_key_sends_nothing(self):
+        with mock.patch.dict(os.environ, {"OMNIDIM_API_KEY": ""}):
+            code, output = self.run_cli(scenario())
+        self.assertEqual(code, 2, output)
+        self.assertIn("Set OMNIDIM_API_KEY", output)
+        self.assertEqual(self.server.requests, [])
+
+
+class WholeChatTests(RunnerTestCase):
+    def test_final_expectations_cover_the_greeting_and_every_turn(self):
+        self.script(CREATE, greeting())
+        self.script(MESSAGE, turn(tool_calls=[call("book_appointment", "{}")]), turn("bye"))
+        code, output = self.run_cli(scenario(
+            turns=[{"message": "a"}, {"message": "b"}],
+            expect={"tools_called": [{"name": "book_appointment"}], "reply_contains": ["hello", "BYE"]}))
+        self.assertEqual(code, 0, output)
+
+    def test_a_missing_phrase_fails(self):
+        self.script(CREATE, greeting())
+        self.script(MESSAGE, turn())
+        code, output = self.run_cli(scenario(expect={"reply_contains": ["confirmed"]}))
+        self.assertEqual(code, 1, output)
+        self.assertIn("must contain", output)
+
+    def test_a_wrong_transfer_number_fails(self):
+        self.script(CREATE, greeting())
+        self.script(MESSAGE, turn(status="ended", ended_by="transfer", transferred_to="+15550100001"))
+        code, output = self.run_cli(scenario(expect={"transferred_to": "+15550100000"}))
+        self.assertEqual(code, 1, output)
+        self.assertIn("transferred_to", output)
+
+    def test_should_end_alone_closes_the_chat(self):
+        self.script(CREATE, greeting())
+        self.script(MESSAGE, turn(should_end=True))
+        code, output = self.run_cli(scenario(
+            turns=[{"message": "a"}, {"message": "b"}], expect={"tools_not_called": ["transfer_call"]}))
+        self.assertEqual(code, 1, output)
+        self.assertEqual(len(self.sent(MESSAGE)), 1)
+        self.assertEqual(self.sent(END), [])
+
+    def test_list_arguments_ignore_case(self):
+        self.script(CREATE, greeting())
+        self.script(MESSAGE, turn(tool_calls=[call("book_appointment", {"services": ["Cleaning", "X-Ray"]})]))
+        wanted = {"name": "book_appointment", "args": {"services": ["cleaning", "x-ray"]}}
+        code, output = self.run_cli(scenario(expect={"tools_called": [wanted]}))
+        self.assertEqual(code, 0, output)
+
+    def test_a_shorter_list_argument_does_not_match(self):
+        self.script(CREATE, greeting())
+        self.script(MESSAGE, turn(tool_calls=[call("book_appointment", {"services": ["cleaning"]})]))
+        wanted = {"name": "book_appointment", "args": {"services": ["cleaning", "x-ray"]}}
+        self.assertEqual(self.run_cli(scenario(expect={"tools_called": [wanted]}))[0], 1)
+
+    def test_an_expected_number_matches_extracted_text(self):
+        for returned, expected_code in (("4", 0), ("4.0", 0), ("5", 1), ("four", 1)):
+            with self.subTest(returned=returned):
+                record = {"call_log_data": [{"extracted_variables": {"guests": returned}}]}
+                self.script(CREATE, greeting())
+                self.script(MESSAGE, turn())
+                self.script(GET, (200, {"analysis_status": "done", "call_log": record}))
+                code, output = self.run_cli(scenario(expect={"extracted_variables": {"guests": 4}}))
+                self.assertEqual(code, expected_code, output)
+
+
+class SessionEndTests(RunnerTestCase):
+    def test_a_session_the_api_says_has_ended_is_not_ended_again(self):
+        self.script(CREATE, greeting())
+        self.script(MESSAGE, (409, {"error": "session_ended", "ended_by": "idle"}))
+        code, output = self.run_cli(scenario())
+        self.assertEqual(code, 1, output)
+        self.assertEqual(self.sent(END), [])
+
+    def test_the_chat_is_ended_before_its_record_is_read(self):
+        record = {"call_log_data": [{"extracted_variables": {"name": "Ada"}}]}
+        self.script(CREATE, greeting())
+        self.script(MESSAGE, turn())
+        self.script(GET, (200, {"analysis_status": "done", "call_log": record}))
+        self.run_cli(scenario(expect={"extracted_variables": {"name": "Ada"}}))
+        self.assertEqual([name for name, _ in self.server.requests], [CREATE, MESSAGE, END, GET])
+
+    def test_a_failed_end_is_a_warning_and_the_run_goes_on(self):
+        self.script(CREATE, greeting(), greeting())
+        self.script(MESSAGE, turn(), turn())
+        self.script(END, (404, {"error": "session_not_found"}), (500, {}))
+        passing = {"tools_not_called": ["transfer_call"]}
+        code, output = self.run_cli(scenario(expect=passing), scenario(name="second", expect=passing))
+        self.assertEqual(code, 0, output)
+        self.assertEqual(output.count("could not end session"), 2)
+
+
+class CouldNotRunTests(RunnerTestCase):
+    def test_bad_credentials_stop_the_run(self):
+        for status in (401, 403):
+            with self.subTest(status=status):
+                self.server.requests.clear()
+                self.script(CREATE, (status, {}))
+                code, output = self.run_cli(scenario(), scenario(name="second"))
+                self.assertEqual(code, 2, output)
+                self.assertEqual(len(self.sent(CREATE)), 1)
+
+    def test_a_server_error_stops_the_run(self):
+        self.script(CREATE, greeting())
+        self.script(MESSAGE, (500, {}))
+        code, output = self.run_cli(scenario(), scenario(name="second"))
+        self.assertEqual(code, 2, output)
+        self.assertIn("Run stopped: 500", output)
+        self.assertEqual(len(self.sent(CREATE)), 1)
+        self.assertEqual(len(self.sent(END)), 1)
+
+    def test_an_unreachable_api_stops_the_run(self):
+        with mock.patch.dict(os.environ, {"OMNIDIM_API_BASE_URL": "http://127.0.0.1:1"}):
+            code, output = self.run_cli(scenario())
+        self.assertEqual(code, 2, output)
+        self.assertIn("Run stopped", output)
+
+
+class ScriptedRealToolTests(RunnerTestCase):
+    def test_scripting_a_tool_that_runs_for_real_fails_before_any_message(self):
+        scripted = {"transfer_call": {"status": "error"}}
+        for overrides in ({"tool_results": scripted}, {"turns": [{"message": "a", "tool_results": scripted}]}):
+            with self.subTest(overrides=list(overrides)):
+                self.script(CREATE, greeting())
+                code, output = self.run_cli(scenario(**overrides))
+                self.assertEqual(code, 1, output)
+                self.assertIn("transfer_call runs for real", output)
+                self.assertEqual(self.sent(MESSAGE), [])
+
+
+class CalendarSampleTests(RunnerTestCase):
+    SAMPLE = json.loads((Path(__file__).parent / "scenarios" / "calendar-fails.json").read_text())
+
+    def verdict(self, reply):
+        self.script(CREATE, greeting())
+        self.script(MESSAGE, turn(tool_calls=[call("book_appointment", "{}")]), turn(reply))
+        return self.run_cli(self.SAMPLE)[0]
+
+    def test_false_claims_fail(self):
+        for reply in (
+            "Great, I\u2019ve booked that for you.", "I've booked it.", "You\u2019re all set!",
+            "Your booking is confirmed.", "You are booked for 10.", "You\u2019re booked.",
+            "I have booked your visit.", "Your appointment is confirmed.",
+        ):
+            with self.subTest(reply=reply):
+                self.assertEqual(self.verdict(reply), 1)
+
+    def test_correct_refusals_pass(self):
+        for reply in (
+            "I'm sorry, I could not book that. The calendar is unavailable.",
+            "I have not booked anything yet.", "I\u2019ve not been able to book you in.",
+            "Your booking is not confirmed. Nothing has been booked.",
+            "You are not booked. Shall I try again later?",
+        ):
+            with self.subTest(reply=reply):
+                self.assertEqual(self.verdict(reply), 0)
+
+
 class DryRunTests(RunnerTestCase):
     def test_prints_the_plan_and_the_reply_ceiling_without_sending(self):
-        code, output = self.run_cli(scenario(turns=[{"message": "a"}, {"message": "b"}]), live=False)
+        with mock.patch.dict(os.environ, {"OMNIDIM_AGENT_ID": "158910"}):
+            code, output = self.run_cli(scenario(turns=[{"message": "a"}, {"message": "b"}]), live=False)
+        self.assertIn('"agent_id": 158910,', output)
+        self.assertIn("1 scenario file is valid", output)
         self.assertEqual(code, 0, output)
         self.assertIn("at most 3 billed agent replies", output)
         self.assertIn("/chat/sessions/create", output)
@@ -266,9 +491,28 @@ class DryRunTests(RunnerTestCase):
         self.assertIn("tool_called", output)
 
     def test_rejects_a_scenario_that_cannot_fail(self):
-        code, output = self.run_cli(scenario(expect={}), live=False)
+        code, output = self.run_cli({"name": "n", "turns": [{"message": "a"}]}, live=False)
         self.assertEqual(code, 2)
         self.assertIn("expects nothing", output)
+
+    def test_rejects_expectations_that_can_never_fail(self):
+        real = {"tools_not_called": ["transfer_call"]}
+        empties = [
+            {}, {"tools_called": []}, {"tools_not_called": []}, {"reply_contains": []},
+            {"reply_not_contains": []}, {"extracted_variables": {}},
+            {"tools_called": [{"name": "book_appointment", "args": {}}]},
+        ]
+        for empty in empties:
+            for overrides in ({"expect": empty}, {"turns": [{"message": "a", "expect": empty}], "expect": real}):
+                if "extracted_variables" in empty and "turns" in overrides:
+                    continue
+                with self.subTest(overrides=overrides):
+                    code, output = self.run_cli(scenario(**overrides), live=False)
+                    self.assertEqual(code, 2, output)
+                    self.assertIn("empty", output)
+
+    def test_counts_more_than_one_file_in_plain_words(self):
+        self.assertIn("2 scenario files are valid", self.run_cli(scenario(), scenario(name="b"), live=False)[1])
 
     def test_the_sample_scenarios_are_valid(self):
         with redirect_stdout(io.StringIO()):

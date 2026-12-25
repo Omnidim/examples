@@ -14,9 +14,10 @@ from urllib.request import Request, urlopen
 
 DESCRIPTION = """Play scripted chats against your agent's latest edits and fail when it misbehaves.
 
-Every chat runs in test mode: tools never run, each returns what the scenario
-scripts, and nothing reaches your webhooks. Without --live the runner only
-validates the scenario files and prints the requests it would send.
+Every chat runs in test mode: each tool returns what the scenario scripts, and
+nothing reaches your webhooks. The end call and transfer tools still run, so the
+agent can end the chat. Without --live the runner only validates the scenario
+files and prints the requests it would send.
 
 Exit codes: 0 all passed, 1 a scenario failed, 2 the run could not happen.
 """
@@ -36,6 +37,12 @@ TURN_EXPECT_KEYS = {
 }
 FINAL_EXPECT_KEYS = TURN_EXPECT_KEYS | {"extracted_variables"}
 AGENT_ENDINGS = (None, "agent", "transfer", "turn_limit")
+TOOL_ENDINGS = ("agent", "transfer")
+STRAIGHT_QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'"})
+
+
+class AnalysisNotDone(Exception):
+    pass
 
 
 class ApiError(Exception):
@@ -47,7 +54,7 @@ class ApiError(Exception):
 
     @property
     def stops_the_run(self) -> bool:
-        return self.status in (401, 402, 403) or self.code == "agent_not_found"
+        return self.status in (401, 402, 403) or self.status >= 500 or self.code == "agent_not_found"
 
 
 def require(condition: bool, message: str) -> None:
@@ -76,6 +83,15 @@ def validate_expect(expect: object, allowed: set[str], where: str) -> None:
         require(is_text_list(expect.get(key, [])), f"{where}: {key} is a list of non-empty strings.")
     require(expect.get("ended_by") in AGENT_ENDINGS, f"{where}: ended_by is agent, transfer, turn_limit or null.")
     require(isinstance(expect.get("extracted_variables", {}), dict), f"{where}: extracted_variables is an object.")
+    empty = [key for key, value in expect.items() if value in ([], {})]
+    empty += [f"args of {item['name']}" for item in called if item.get("args") == {}]
+    require(not empty, f"{where}: {', '.join(empty)} is empty, so it can never fail.")
+
+
+def validate_optional_expect(holder: dict, allowed: set[str], where: str) -> None:
+    if "expect" in holder:
+        validate_expect(holder["expect"], allowed, where)
+        require(holder["expect"] != {}, f"{where}: expect is empty, so it can never fail.")
 
 
 def validate_scenario(scenario: object, source: str) -> None:
@@ -92,10 +108,10 @@ def validate_scenario(scenario: object, source: str) -> None:
         require(isinstance(turn, dict) and set(turn) <= TURN_KEYS, f"{where}: a turn has {sorted(TURN_KEYS)} only.")
         require(isinstance(turn.get("message"), str) and turn["message"].strip() != "", f"{where}: message is required.")
         require(isinstance(turn.get("tool_results", {}), dict), f"{where}: tool_results is an object.")
-        validate_expect(turn.get("expect", {}), TURN_EXPECT_KEYS, where)
-    validate_expect(scenario.get("expect", {}), FINAL_EXPECT_KEYS, source)
+        validate_optional_expect(turn, TURN_EXPECT_KEYS, where)
+    validate_optional_expect(scenario, FINAL_EXPECT_KEYS, source)
     require(
-        bool(scenario.get("expect")) or any(turn.get("expect") for turn in turns),
+        "expect" in scenario or any("expect" in turn for turn in turns),
         f"{source}: the scenario expects nothing, so it can never catch a bad edit.",
     )
 
@@ -152,7 +168,8 @@ def print_plan(scenarios: list[dict], agent_id: object, base_url: str) -> None:
                              "when": "repeated until analysis_status is done"})
         print(json.dumps({"mode": "dry-run", "scenario": scenario["name"],
                           "max_billed_replies": replies, "requests": requests}, indent=2))
-    print(f"\n{len(scenarios)} scenario file(s) are valid. A live run makes at most "
+    files = "1 scenario file is" if len(scenarios) == 1 else f"{len(scenarios)} scenario files are"
+    print(f"\n{files} valid. A live run makes at most "
           f"{ceiling} billed agent replies. Prices: {COST_URL}")
 
 
@@ -199,9 +216,16 @@ def decoded_args(args: object) -> dict:
     return args if isinstance(args, dict) else {}
 
 
+def comparable(text: str) -> str:
+    return text.translate(STRAIGHT_QUOTES).casefold()
+
+
 def matches(expected: object, actual: object) -> bool:
     if isinstance(expected, str) and isinstance(actual, str):
-        return expected.strip().casefold() == actual.strip().casefold()
+        return comparable(expected.strip()) == comparable(actual.strip())
+    if isinstance(expected, list):
+        return (isinstance(actual, list) and len(expected) == len(actual)
+                and all(map(matches, expected, actual)))
     if isinstance(expected, dict):
         return isinstance(actual, dict) and all(
             key in actual and matches(value, actual[key]) for key, value in expected.items()
@@ -209,10 +233,19 @@ def matches(expected: object, actual: object) -> bool:
     return type(expected) is type(actual) and expected == actual
 
 
+def matches_extracted(expected: object, actual: object) -> bool:
+    if type(expected) in (int, float) and isinstance(actual, str):
+        try:
+            return float(actual) == expected
+        except ValueError:
+            return False
+    return matches(expected, actual)
+
+
 def check(expect: dict, turns: list[dict], extracted: dict | None = None) -> list[str]:
     calls = [call for turn in turns for call in turn.get("tool_calls") or []]
     called = [call.get("function_name") for call in calls]
-    replies = [turn.get("reply") or "" for turn in turns]
+    replies = [comparable(turn.get("reply") or "") for turn in turns]
     latest = turns[-1]
     failures = []
     for wanted in expect.get("tools_called", []):
@@ -223,17 +256,17 @@ def check(expect: dict, turns: list[dict], extracted: dict | None = None) -> lis
             failures.append(f"{wanted['name']} expected args {json.dumps(wanted['args'])}, got {json.dumps(seen)}")
     failures += [f"{name} was called and must not be" for name in expect.get("tools_not_called", []) if name in called]
     for phrase in expect.get("reply_contains", []):
-        if not any(phrase.casefold() in reply.casefold() for reply in replies):
+        if not any(comparable(phrase) in reply for reply in replies):
             failures.append(f"reply must contain {phrase!r}")
     for phrase in expect.get("reply_not_contains", []):
-        if any(phrase.casefold() in reply.casefold() for reply in replies):
+        if any(comparable(phrase) in reply for reply in replies):
             failures.append(f"reply must not contain {phrase!r}")
     for key in ("ended_by", "transferred_to"):
         if key in expect and latest.get(key) != expect[key]:
             failures.append(f"expected {key} {expect[key]!r}, got {latest.get(key)!r}")
     for key, value in expect.get("extracted_variables", {}).items():
         actual = (extracted or {}).get(key)
-        if not matches(value, actual):
+        if not matches_extracted(value, actual):
             failures.append(f"extracted variable {key} expected {value!r}, got {actual!r}")
     return failures
 
@@ -242,16 +275,39 @@ def has_ended(turn: dict) -> bool:
     return turn.get("status") == "ended" or bool(turn.get("should_end"))
 
 
-def scripted_and_expected_tools(scenario: dict) -> set[str]:
+def silence_failures(answer: dict) -> list[str]:
+    ended_by_tool = has_ended(answer) and answer.get("ended_by") in TOOL_ENDINGS
+    if (answer.get("reply") or "").strip() or ended_by_tool:
+        return []
+    return ["the reply was empty"]
+
+
+def scripted_tools(scenario: dict) -> set[str]:
     names: set[str] = set(scenario.get("tool_results", {}))
-    expectations = [scenario.get("expect", {})]
     for turn in scenario["turns"]:
         names.update(turn.get("tool_results", {}))
-        expectations.append(turn.get("expect", {}))
+    return names
+
+
+def scripted_and_expected_tools(scenario: dict) -> set[str]:
+    names = scripted_tools(scenario)
+    expectations = [scenario.get("expect", {})] + [turn.get("expect", {}) for turn in scenario["turns"]]
     for expect in expectations:
         names.update(item["name"] for item in expect.get("tools_called", []))
         names.update(expect.get("tools_not_called", []))
     return names
+
+
+def tool_problems(scenario: dict, tools: list[dict]) -> list[str]:
+    known = {str(tool.get("name")) for tool in tools}
+    unknown = sorted(scripted_and_expected_tools(scenario) - known)
+    if unknown:
+        return [f"unknown tool {', '.join(unknown)}. The agent has: {', '.join(sorted(known)) or 'none'}"]
+    real = {str(tool.get("name")) for tool in tools if tool.get("runs_in_test")}
+    return [
+        f"{name} runs for real in a test chat, so its tool_results would be ignored. Remove them."
+        for name in sorted(scripted_tools(scenario) & real)
+    ]
 
 
 class Chat:
@@ -295,7 +351,7 @@ class Chat:
                 records = (session.get("call_log") or {}).get("call_log_data") or [{}]
                 return records[0].get("extracted_variables") or {}
             if time.monotonic() >= deadline:
-                raise TimeoutError(f"analysis was not done after {timeout:g} seconds")
+                raise AnalysisNotDone(f"analysis was not done after {timeout:g} seconds")
             time.sleep(POLL_SECONDS)
 
 
@@ -304,12 +360,11 @@ def play(chat: Chat, scenario: dict, agent_id: int, analysis_timeout: float) -> 
     briefing = greeting.get("briefing") or {}
     if briefing.get("missing_variables"):
         print(f"  warning: missing_variables: {', '.join(briefing['missing_variables'])}")
-    known = {tool.get("name") for tool in briefing.get("tools") or []}
-    unknown = sorted(scripted_and_expected_tools(scenario) - known)
-    if unknown:
-        return [f"unknown tool {', '.join(unknown)}. The agent has: {', '.join(sorted(map(str, known))) or 'none'}"]
+    problems = tool_problems(scenario, briefing.get("tools") or [])
+    if problems:
+        return problems
 
-    failures = []
+    failures = [f"greeting: {failure}" for failure in silence_failures(greeting)]
     for number, turn in enumerate(scenario["turns"], start=1):
         if not chat.active:
             left = len(scenario["turns"]) - number + 1
@@ -318,7 +373,8 @@ def play(chat: Chat, scenario: dict, agent_id: int, analysis_timeout: float) -> 
             )
             break
         answer = chat.send(message_payload(turn))
-        failures += [f"turn {number}: {failure}" for failure in check(turn.get("expect", {}), [answer])]
+        found = silence_failures(answer) + check(turn.get("expect", {}), [answer])
+        failures += [f"turn {number}: {failure}" for failure in found]
 
     expect = scenario.get("expect", {})
     extracted = None
@@ -337,8 +393,8 @@ def run_scenario(api: Api, scenario: dict, agent_id: int, analysis_timeout: floa
         if error.stops_the_run:
             raise
         failures = [f"API error: {error}"]
-    except TRANSPORT_ERRORS as error:
-        failures = [f"request failed: {error}"]
+    except AnalysisNotDone as error:
+        failures = [str(error)]
     finally:
         try:
             chat.end()
@@ -354,6 +410,21 @@ def run_scenario(api: Api, scenario: dict, agent_id: int, analysis_timeout: floa
     return not failures
 
 
+def parse_agent_id(text: str | None) -> int | None:
+    if not text:
+        return None
+    require(text.strip().isdecimal(), "The agent id must be a number.")
+    return int(text)
+
+
+def read_api_key() -> str:
+    key = os.environ.get("OMNIDIM_API_KEY", "").strip()
+    require(bool(key), "Set OMNIDIM_API_KEY before using --live.")
+    require(all("!" <= character <= "~" for character in key),
+            "OMNIDIM_API_KEY has a space, line break or other character a key cannot have.")
+    return key
+
+
 def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("paths", nargs="*", type=Path, default=[Path(__file__).parent / "scenarios"],
@@ -367,12 +438,12 @@ def main(arguments: list[str] | None = None) -> int:
 
     try:
         scenarios = load_scenarios(options.paths)
+        agent_id = parse_agent_id(options.agent_id)
         if not options.live:
-            print_plan(scenarios, options.agent_id or "YOUR_AGENT_ID", base_url)
+            print_plan(scenarios, "YOUR_AGENT_ID" if agent_id is None else agent_id, base_url)
             return 0
-        api_key = os.environ.get("OMNIDIM_API_KEY")
-        require(bool(api_key), "Set OMNIDIM_API_KEY before using --live.")
-        require(str(options.agent_id).isdigit(), "Set --agent-id or OMNIDIM_AGENT_ID to your agent's numeric id.")
+        api_key = read_api_key()
+        require(agent_id is not None, "Set --agent-id or OMNIDIM_AGENT_ID to your agent's numeric id.")
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
@@ -381,8 +452,8 @@ def main(arguments: list[str] | None = None) -> int:
     passed = 0
     for scenario in scenarios:
         try:
-            passed += run_scenario(api, scenario, int(options.agent_id), options.analysis_timeout)
-        except ApiError as error:
+            passed += run_scenario(api, scenario, agent_id, options.analysis_timeout)
+        except (ApiError, *TRANSPORT_ERRORS) as error:
             print(f"Run stopped: {error}", file=sys.stderr)
             return 2
     print(f"\n{passed} passed, {len(scenarios) - passed} failed")
