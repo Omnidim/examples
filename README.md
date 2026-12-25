@@ -18,6 +18,17 @@
   <a href="https://discord.gg/kdjzykMTHJ"><img src="https://img.shields.io/badge/community-Discord-5865F2?logo=discord&logoColor=white" alt="Join our Discord community"></a>
 </p>
 
+## Solve a whole job
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="./agent-tests"><strong>Test an agent before callers hear it</strong></a><br>
+      Play scripted chats against your latest edits, and fail CI when the agent misbehaves.
+    </td>
+  </tr>
+</table>
+
 ## Connect your product
 
 <table>
