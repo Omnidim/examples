@@ -13,17 +13,22 @@ from typing import Any
 from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException, status
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 
 class CallReport(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     sentiment: str | None = None
     extracted_variables: dict[str, Any] = Field(default_factory=dict)
     summary: str | None = None
-    transcript: list[dict[str, Any]] | None = None
+    full_conversation: str | None = None
+    interactions: list[dict[str, Any]] | None = None
 
 
 class PostCallEvent(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     call_id: StrictInt
     bot_id: StrictInt
     bot_name: str
@@ -67,7 +72,7 @@ def forward(event: PostCallEvent) -> None:
     connection.request(
         "POST",
         path,
-        body=event.model_dump_json(),
+        body=event.model_dump_json(exclude_unset=True),
         headers={"Content-Type": "application/json"},
     )
     response = connection.getresponse()

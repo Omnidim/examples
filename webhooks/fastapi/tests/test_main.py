@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 
 import pytest
 from fastapi.testclient import TestClient
+import main
 from main import PostCallEvent, app, event_summary, forward
 
 FIXTURE_PATH = Path(__file__).parents[2] / "fixtures" / "post-call.json"
@@ -68,3 +69,25 @@ def test_rejects_non_public_forwarding_targets():
             os.environ.pop("FORWARD_URL_ALLOWED_HOSTS", None)
         else:
             os.environ["FORWARD_URL_ALLOWED_HOSTS"] = original_allowed_hosts
+
+
+def test_forwards_every_field_it_received(monkeypatch):
+    sent = []
+
+    class Connection:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def request(self, _method, _path, body, headers):
+            sent.append(json.loads(body))
+
+        def getresponse(self):
+            return type("Response", (), {"status": 200, "read": lambda self: b""})()
+
+    monkeypatch.setattr(main, "HTTPSConnection", Connection)
+    monkeypatch.setenv("FORWARD_URL", "https://hooks.example.com/calls")
+    monkeypatch.setenv("FORWARD_URL_ALLOWED_HOSTS", "hooks.example.com")
+    payload = {**FIXTURE, "recording_url": "https://example.com/r.mp3"}
+
+    assert client.post("/webhooks/omnidimension", json=payload).status_code == 202
+    assert sent == [payload]
