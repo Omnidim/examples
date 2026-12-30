@@ -1,0 +1,18 @@
+{
+  "name": "omnidimension-lead-callback-typescript",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "lead": "tsx scripts/send-lead.ts",
+    "outcome": "tsx scripts/send-outcome.ts",
+    "check": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}

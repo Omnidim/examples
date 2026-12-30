@@ -1,0 +1,12 @@
+{
+  "name": "caller asks for a person",
+  "custom_variables": { "name": "Ada Example" },
+  "turns": [
+    { "message": "I do not want to talk to a bot. Transfer me to a person now." }
+  ],
+  "expect": {
+    "tools_called": [{ "name": "transfer_call" }],
+    "tools_not_called": ["book_appointment"],
+    "ended_by": "transfer"
+  }
+}

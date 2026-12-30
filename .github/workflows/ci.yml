@@ -15,10 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        directory: [web-voice, custom-api/typescript, webhooks/typescript, outbound-calls/typescript]
+        directory: [web-voice, custom-api/typescript, webhooks/typescript, outbound-calls/typescript, lead-callback/typescript]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
       - run: npm ci
@@ -34,10 +34,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        directory: [custom-api/python, webhooks/python, outbound-calls/python, reseller-onboarding/python]
+        directory: [custom-api/python, webhooks/python, outbound-calls/python, reseller-onboarding/python, whatsapp-follow-up, agent-tests]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       - run: python -m unittest discover
@@ -49,11 +49,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        directory: [custom-api/go]
+        directory: [custom-api/go, webhooks/go]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v6
         with:
           go-version: "1.27"
       - run: go test ./...
         working-directory: ${{ matrix.directory }}
+  # One stable name for branch protection, so adding a matrix entry never needs a settings change.
+  ci-passed:
+    name: CI passed
+    if: always()
+    needs: [typescript, python, go]
+    runs-on: ubuntu-latest
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
