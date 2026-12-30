@@ -18,6 +18,27 @@
   <a href="https://discord.gg/kdjzykMTHJ"><img src="https://img.shields.io/badge/community-Discord-5865F2?logo=discord&logoColor=white" alt="Join our Discord community"></a>
 </p>
 
+## Solve a whole job
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="./lead-callback"><strong>Call back a website lead</strong></a><br>
+      Call people right after they ask, and save the outcome on the lead.
+    </td>
+    <td width="50%" valign="top">
+      <a href="./whatsapp-follow-up"><strong>Follow up a missed call on WhatsApp</strong></a><br>
+      Send an approved template when nobody answers, and let your agent take the reply.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="./agent-tests"><strong>Test an agent before callers hear it</strong></a><br>
+      Play scripted chats against your latest edits, and fail CI when the agent misbehaves.
+    </td>
+  </tr>
+</table>
+
 ## Connect your product
 
 <table>
@@ -59,7 +80,7 @@
   <tr>
     <td width="50%" valign="top">
       <a href="./mcp"><strong>Manage agents from your coding client</strong></a><br>
-      Connect OmniDimension to Claude Code, Codex, Cursor, or VS Code.
+      Connect OmniDimension to Claude Code, Codex, Grok Build, or VS Code.
     </td>
     <td width="50%" valign="top">
       <a href="https://n8n.io/integrations/omnidimension-trigger/"><strong>Build it without code ↗</strong></a><br>
@@ -67,6 +88,16 @@
     </td>
   </tr>
 </table>
+
+## Let your coding assistant read the docs
+
+Docs MCP lets a coding assistant search the OmniDimension docs and API reference and find the right API call. It needs no sign-in.
+
+```bash
+claude mcp add --transport http omnidim-docs https://docs.omnidim.io/mcp --scope user
+```
+
+For every other client, see the [Docs MCP guide](https://docs.omnidim.io/docs/mcp/docs-server).
 
 ## How they fit together
 

@@ -1,0 +1,24 @@
+{
+  "phone_number_id": 111,
+  "rules": {
+    "no-answer": {
+      "template_id": 1001,
+      "params": {
+        "1": { "from": "metadata.name", "default": "there" },
+        "2": { "text": "Example Dental" }
+      }
+    },
+    "busy": {
+      "template_id": 1002,
+      "params": {
+        "1": { "from": "metadata.name", "default": "there" }
+      }
+    },
+    "voicemail_detected": {
+      "template_id": 1003,
+      "params": {
+        "1": { "from": "metadata.name", "default": "there" }
+      }
+    }
+  }
+}
