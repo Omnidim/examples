@@ -21,7 +21,9 @@ updates:
         applies-to: security-updates
         patterns: ["*"]
   - package-ecosystem: pip
-    directory: "/outbound-calls/python"
+    directories:
+      - "/outbound-calls/python"
+      - "/webhooks/fastapi"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
